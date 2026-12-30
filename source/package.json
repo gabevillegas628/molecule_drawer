@@ -1,0 +1,3 @@
+{ "name": "molecule-drawer", "private": true, "type": "module",
+  "scripts": { "glyphs": "python3 glyphs.py", "build": "node build.mjs", "test": "node test/library.mjs" },
+  "devDependencies": { "esbuild": "^0.25.0", "openchemlib": "9.26.0" } }

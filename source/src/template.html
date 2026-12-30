@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Molecule drawer</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header id="top">
+  <input id="title" aria-label="Drawing name" placeholder="Untitled drawing" maxlength="80">
+  <button id="files">Drawings</button>
+  <span class="gap"></span>
+  <button id="undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+  <button id="redo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+  <button id="zoomout" title="Zoom out" aria-label="Zoom out">−</button>
+  <button id="zoom" title="Fit the drawing in the window">100%</button>
+  <button id="zoomin" title="Zoom in" aria-label="Zoom in">+</button>
+  <span class="spring"></span>
+  <button id="help">Help</button>
+  <button id="pathway">Pathway maker</button>
+  <button id="copy">Copy image</button>
+  <button id="export" class="primary">Export</button>
+</header>
+<nav id="tools" aria-label="Drawing tools"></nav>
+<main>
+  <aside id="library" aria-label="Compounds">
+    <input id="search" type="search" placeholder="Compound, abbreviation or SMILES" aria-label="Find a compound">
+    <div class="row" id="forms" role="group" aria-label="How to draw it"></div>
+    <div id="results"></div>
+  </aside>
+  <div id="canvas"><svg id="stage" role="application" aria-label="Drawing area" tabindex="0"><g id="world"><g id="art"></g><g id="over"></g></g></svg><p id="empty"></p><p id="hint" role="status"></p></div>
+  <aside id="inspector" aria-label="Selected item"></aside>
+</main>
+<div id="toast" role="status"></div>
+<dialog id="dialog"></dialog>
+<input id="file" type="file" accept=".svg,.png,.mol,.sdf,image/svg+xml,image/png" hidden>
+<script>/*SCRIPT*/</script>
+</body>
+</html>
