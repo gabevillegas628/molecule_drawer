@@ -204,6 +204,9 @@ stage.addEventListener('pointerdown', e => {
   }
 })
 
+// The press sets the focus itself; the browser would otherwise take it back from a text box it just opened.
+stage.addEventListener('mousedown', e => e.preventDefault())
+
 stage.addEventListener('pointermove', e => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, e)
   const p = spot(e)
@@ -574,7 +577,23 @@ const check = (name, label, on) => `<label class="check"><input type="checkbox" 
 const choice = (field, list, now) => `<div class="row">${list.map(([v, n, t]) => `<button data-set="${field}" data-value="${v}" ${t ? `title="${t}"` : ''} aria-pressed="${String(now ?? '') === String(v)}">${n}</button>`).join('')}</div>`
 const act = (name, label, title = '') => `<button data-act="${name}" ${title ? `title="${title}"` : ''}>${label}</button>`
 
-function focusField(name, all) { const f = $('inspector').querySelector(`[data-field="${name}"]`); if (f) { f.focus(); if (all) f.select() } }
+// ---------- hiding the side panes
+
+const PANES = { left: { pane: $('library'), tab: $('tableft'), name: 'compounds' }, right: { pane: $('inspector'), tab: $('tabright'), name: 'details' } }
+let peek = false // the right pane is only open for the thing being edited
+function showPane(side, on, remember = true) {
+  const { pane, tab, name } = PANES[side]
+  pane.hidden = !on
+  tab.classList.toggle('off', !on)
+  tab.title = `${on ? 'Hide' : 'Show'} the ${name} (${side === 'left' ? '[' : ']'})`
+  tab.setAttribute('aria-label', `${on ? 'Hide' : 'Show'} the ${name}`); tab.setAttribute('aria-expanded', String(on))
+  if (side === 'right') peek = on && !remember
+  if (remember) write('pane:' + side, on)
+}
+const togglePane = side => showPane(side, PANES[side].pane.hidden)
+for (const side of ['left', 'right']) { PANES[side].tab.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.500 2.500L5 8l5.500 5.500"/></svg>'; PANES[side].tab.onclick = () => togglePane(side); showPane(side, read('pane:' + side, true)) }
+
+function focusField(name, all) { if ($('inspector').hidden) showPane('right', true, false); const f = $('inspector').querySelector(`[data-field="${name}"]`); if (f) { f.focus(); if (all) f.select() } }
 
 function selection() {
   const items = {}
@@ -594,6 +613,7 @@ function inspect(key) {
   if (key?.startsWith?.('field') && box.contains(active) && active.dataset.field) { refreshFacts(); return }
   const { items, kinds, mol, one } = selection()
   let h = ''
+  if (!sel.size && peek) showPane('right', false, false)
   if (!sel.size) {
     const s = doc.style
     h = `<h2>Drawing</h2>${check('colour', 'Colour atoms by element', s.colour !== false)}${check('methyl', 'Write CH₃ at chain ends', !!s.methyl)}${check('captions', 'Add names under compounds', captions())}
@@ -811,7 +831,8 @@ addEventListener('keydown', e => {
   if (on?.kind === 'bonds') { const want = { 1: 1, 2: 2, 3: 3, w: 'wedge', h: 'hash' }[k]; if (want) { change(d => setBond(d.bonds.find(b => b.id === on.o.id), want)); return } }
   const t = { v: { name: 'select' }, d: { name: 'draw', el: 'C', bond: 1 }, e: { name: 'erase' }, a: { name: 'arrow', set: { kind: 'arrow' } }, t: { name: 'text' } }[k]
   if (t) setTool(t)
-  if (k === '/') { e.preventDefault(); $('search').focus() }
+  if (k === '[' || k === ']') togglePane(k === '[' ? 'left' : 'right')
+  if (k === '/') { e.preventDefault(); if ($('library').hidden) showPane('left', true); $('search').focus() }
 })
 addEventListener('keyup', e => { if (e.key === ' ') { pan = false; stage.classList.remove('pan') } })
 addEventListener('blur', () => { pan = false; stage.classList.remove('pan') })
@@ -948,7 +969,7 @@ function openHelp() {
   show(`<div class="helptext"><h2>How it works</h2>
     <h3>Molecules</h3><ul><li>Type a name or abbreviation on the left (G6P, PEP, NAD+) and click it. A SMILES works too, and anything else can be looked up in PubChem.</li><li>Change the drawing style of a molecule with “Draw it as” on the right.</li><li>To draw by hand, choose a bond, then click atoms to grow the molecule or drag to aim. Bonds snap to the usual 30° directions; hold Shift for any angle and length.</li><li>The ⊕ and ⊖ buttons change the charge of whatever atom you click, so ⊖ turns OH into O⁻.</li><li>Point at an atom and press <b>C N O S P H F</b>, <b>L</b> for Cl, <b>B</b> for Br, <b>I</b>; <b>+</b> or <b>−</b> for charge; <b>.</b> for lone pairs; <b>Enter</b> to type a group.</li><li>Point at a bond and press <b>1 2 3</b>, <b>W</b> for wedge or <b>H</b> for hash.</li></ul>
     <h3>Reactions</h3><ul><li>Select a molecule and choose “Add next step”. Fill in the enzyme and cofactors, then click the product: it lands at the arrow's tip.</li><li>Drag the hollow dot on an arrow to curve it.</li><li>The pathway maker lays out a whole pathway or cycle from typed lines.</li></ul>
-    <h3>Moving around</h3><ul><li>Mouse wheel zooms; hold Space and drag to pan.</li><li>Click selects a molecule, a second click selects one atom, Shift adds. Drag the round handle to turn it. Hold Shift while dragging to stop snapping.</li><li><b>${c}Z</b> undo, <b>${c}C ${c}V</b> copy and paste, <b>${c}D</b> duplicate, <b>${c}A</b> all, <b>${c}S</b> export, <b>V D E A T</b> tools, <b>/</b> search.</li></ul>
+    <h3>Moving around</h3><ul><li>Mouse wheel zooms; hold Space and drag to pan.</li><li>Click selects a molecule, a second click selects one atom, Shift adds. Drag the round handle to turn it. Hold Shift while dragging to stop snapping.</li><li><b>${c}Z</b> undo, <b>${c}C ${c}V</b> copy and paste, <b>${c}D</b> duplicate, <b>${c}A</b> all, <b>${c}S</b> export, <b>V D E A T</b> tools, <b>/</b> search.</li><li>The tabs on the left and right edges of the drawing area hide the side panes and bring them back (<b>[</b> and <b>]</b>).</li></ul>
     <h3>Credits</h3><p>Chemistry by OpenChemLib (BSD licence). Lettering from Liberation Sans (SIL Open Font License). Everything runs on this device; only a PubChem lookup goes online, and it sends just the name you typed.</p></div><div class="foot"><button data-close class="primary">Close</button></div>`)
 }
 
@@ -956,7 +977,17 @@ $('files').onclick = openDrawings; $('export').onclick = openExport; $('copy').o
 $('undo').onclick = undo; $('redo').onclick = redo; $('zoomin').onclick = () => zoomBy(1.25); $('zoomout').onclick = () => zoomBy(0.8); $('zoom').onclick = fit
 $('title').oninput = keep
 let size = null
-new ResizeObserver(() => { const r = $('canvas').getBoundingClientRect(); if (size) { view.x += (r.width - size.width) / 2; view.y += (r.height - size.height) / 2; draw(true) } size = r }).observe($('canvas'))
+new ResizeObserver(() => {
+  const r = $('canvas').getBoundingClientRect(), now = { left: r.left, width: r.width, height: r.height, window: innerWidth }
+  if (size && size.window === now.window) {
+    // A pane came or went: the drawing stays where it is on the screen, unless that covers what is selected.
+    view.x += size.left - r.left; view.y += (r.height - size.height) / 2
+    const b = r.width < size.width && sel.size ? boundsOf(shot, sel) : null
+    if (b) { const over = b.x1 * view.k + view.x - (r.width - 50), under = 50 - (b.x0 * view.k + view.x); if (over > 0) view.x -= over; else if (under > 0) view.x += under }
+    draw(true)
+  } else if (size) { view.x += (r.width - size.width) / 2; view.y += (r.height - size.height) / 2; draw(true) }
+  size = now
+}).observe($('canvas'))
 
 showForms(); showLibrary(); setTool({ name: 'select' })
 {

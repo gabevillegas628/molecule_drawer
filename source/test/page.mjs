@@ -9,7 +9,7 @@ const page = await ctx.newPage(), errors = []
 page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()))
 let bad = 0
 const ok = (name, pass, got = '') => { if (!pass) bad++; console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : got) }
-const url = pathToFileURL('molecule-drawer.html').href
+const url = pathToFileURL('../index.html').href
 await page.goto(url)
 const saved = () => page.evaluate(() => { const id = JSON.parse(localStorage.getItem('molecule-drawer:last')); return JSON.parse(localStorage.getItem('molecule-drawer:doc:' + id)) })
 const box = await page.locator('#stage').boundingBox(), X = box.x + box.width / 2, Y = box.y + box.height / 2
@@ -91,6 +91,21 @@ const pull = async (dx, dy, shift) => { await fresh(); await tool('Single bond')
 { const [t, l] = await pull(100, 45); ok('bond snaps to 30 degrees', Math.abs(t - 30) < 0.01 && Math.abs(l - 30) < 0.01, t + ' ' + l) }
 { const [t, l] = await pull(100, 45, true); ok('Shift frees it', Math.abs(t - 24.2) < 0.2 && l > 60, t + ' ' + l) }
 
+// Side panes: hidden and brought back by tapping the tabs, and remembered.
+await fresh(); await page.fill('#search', 'pyruvate'); await page.locator('.card').first().click()
+const art = () => page.locator('#art').boundingBox(), wide = async () => (await page.locator('#stage').boundingBox()).width
+{ const w = await wide(), a = await art()
+  await page.click('#tableft'); await page.click('#tabright'); await page.waitForTimeout(100)
+  ok('both panes hide', !await page.isVisible('#library') && !await page.isVisible('#inspector') && await wide() > w + 490, await wide())
+  ok('the drawing stays put', Math.abs((await art()).x - a.x) < 1, (await art()).x + ' ' + a.x); await shot('7-panes-hidden')
+  await page.reload(); await page.waitForTimeout(200); ok('panes stay hidden after reload', !await page.isVisible('#library') && !await page.isVisible('#inspector'))
+  await tool('Text'); const s = await page.locator('#stage').boundingBox(); await page.mouse.click(s.x + s.width - 60, s.y + 100); await page.keyboard.type('Far right')
+  await page.waitForTimeout(100); d = await saved(); ok('writing text brings the pane back', await page.isVisible('#inspector') && d.texts.at(-1).text === 'Far right', JSON.stringify(d.texts.at(-1)))
+  const i = await page.locator('#inspector').boundingBox(), sx = await page.evaluate(x => { const m = document.getElementById('world').getScreenCTM(); return m.a * x + m.e }, d.texts.at(-1).x); ok('what is being edited is not covered', sx < i.x, sx + ' ' + i.x)
+  await page.locator('#stage').click({ position: { x: 300, y: 500 } }); await page.waitForTimeout(100); ok('and it goes away again', !await page.isVisible('#inspector'))
+  await page.keyboard.press('/'); ok('/ opens the compounds', await page.isVisible('#library')); await page.keyboard.press('Escape')
+  await page.click('#tabright'); ok('tab brings the pane back', await page.isVisible('#inspector')) }
+
 // Pathway maker.
 await fresh(); await page.click('#pathway'); await page.waitForTimeout(300); await shot('4-pathway')
 await page.selectOption('#example', 'TCA cycle'); await page.click('#add'); await page.waitForTimeout(200); await shot('5-tca')
@@ -101,6 +116,14 @@ await page.reload(); await page.waitForTimeout(200); d = await saved(); ok('draw
 await fresh(); await tool('Six-membered ring'); await page.mouse.click(X, Y); await tool('Single bond')
 for (let i = 0; i < 3; i++) await page.mouse.click(...await at(0))
 await page.keyboard.press('Escape'); await page.mouse.click(...await at(3)); ok('five bonds on carbon is flagged', /too|more bonds/.test(await facts()), await facts())
+for (const [w, h] of [[960, 860], [720, 860]]) {
+  const c = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }), p = await c.newPage(); p.on('pageerror', e => errors.push(e.message)); await p.goto(url)
+  for (const [tab, pane] of [['#tableft', '#library'], ['#tabright', '#inspector']]) {
+    await p.tap(tab); const off = !await p.isVisible(pane); const b = await p.locator(tab).boundingBox(); await p.screenshot({ path: `test/out/8-touch-${w}.png` }); await p.tap(tab)
+    ok(`touch at ${w}: ${pane} hides and returns, tab ${Math.round(b.width)}x${Math.round(b.height)}`, off && await p.isVisible(pane) && b.width >= 36 && b.height >= 80)
+  }
+  await p.screenshot({ path: `test/out/9-touch-${w}.png` }); await c.close()
+}
 ok('no errors', !errors.length, errors.join('\n'))
 await browser.close()
 console.log(bad ? `${bad} failed` : 'all passed'); process.exitCode = bad ? 1 : 0

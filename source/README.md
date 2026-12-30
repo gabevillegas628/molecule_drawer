@@ -1,9 +1,9 @@
 # Molecule drawer
 
-`molecule-drawer.html` is the whole tool in one offline file. Open it in a browser.
+`../index.html` is the whole tool in one offline file. Open it in a browser.
 
     npm install
-    npm run build                       # rewrites molecule-drawer.html
+    npm run build                       # rewrites ../index.html
     npm test                            # every Fischer, Haworth and nucleotide drawing against its reference
     node test/page.mjs                  # drives the page (needs Playwright; set PLAYWRIGHT to its path if it is global)
 

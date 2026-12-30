@@ -51,6 +51,14 @@ aside { width: 252px; flex: none; overflow-y: auto; padding: 10px; }
 .swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--pick); }
 .none-swatch { background: linear-gradient(135deg, #fff 46%, #dc2626 46% 54%, #fff 54%) !important; }
 
+#library[hidden], #inspector[hidden] { display: none; }
+/* Tabs on the edges of the drawing area hide the panes and bring them back. */
+.tab { position: absolute; top: 50%; translate: 0 -50%; z-index: 2; width: 24px; height: 72px; padding: 0; display: grid; place-items: center; color: var(--soft); touch-action: manipulation; }
+.tab svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tab.off { color: var(--ink); background: var(--wash); }
+#tableft { left: 0; border-left: 0; border-radius: 0 8px 8px 0; } #tabright { right: 0; border-right: 0; border-radius: 8px 0 0 8px; }
+#tableft.off svg, #tabright:not(.off) svg { rotate: 180deg; }
+@media (any-pointer: coarse) { .tab { width: 38px; height: 92px; } .tab svg { width: 20px; height: 20px; } }
 #canvas { position: relative; flex: 1; min-width: 0; background: #fff; }
 #stage { width: 100%; height: 100%; display: block; touch-action: none; outline: none; user-select: none; -webkit-user-select: none; }
 #stage.draw { cursor: crosshair; } #stage.pan { cursor: grab; }
@@ -85,4 +93,6 @@ code { background: var(--wash); padding: 1px 4px; border-radius: 4px; font: 12px
   main { flex-direction: column; } aside { width: 100%; }
   #library { order: 2; height: 190px; border: 0; border-top: 1px solid var(--line); } #inspector { order: 3; max-height: 210px; border: 0; border-top: 1px solid var(--line); }
   #top { flex-wrap: wrap; } #tools { flex-wrap: nowrap; overflow-x: auto; } #tools > * { flex: none; } #pathbox { grid-template-columns: 1fr; } #pathview { height: 260px; } #canvas { min-height: 220px; }
+  /* The panes are below the drawing here. */
+  .tab svg, #tabright:not(.off) svg { rotate: -90deg; } #tableft.off svg, #tabright.off svg { rotate: 90deg; }
 }
