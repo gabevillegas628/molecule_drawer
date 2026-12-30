@@ -1,5 +1,6 @@
 // Edits to a drawing. Nothing here touches the page.
 import { L, byId, neighbours, component, ringOf, turn, toMolecule, fromMolecule, Molecule } from './chem.js'
+import { CONFORMERS, conformerRing, conformerSlots } from './conformers.js'
 
 export const KINDS = ['atoms', 'bonds', 'arrows', 'texts', 'shapes']
 export const blank = () => ({ atoms: [], bonds: [], arrows: [], texts: [], shapes: [], style: {}, next: 1 })
@@ -99,9 +100,90 @@ export function openAngle(doc, a) {
   return best
 }
 
+/**
+ * Haworth, chair and boat rings among some atoms: the carbons in order from the anomeric one, all
+ * ring atoms as `inside`, and for chairs and boats which one as `conf`.
+ */
+export function shapedRings(doc, ids) {
+  const at = byId(doc.atoms), nb = neighbours(doc), out = haworthRings(doc, ids), done = new Set()
+  for (const a of doc.atoms) {
+    if (!a.conf || !ids.has(a.id) || done.has(a.id)) continue
+    const ring = conformerRing(at, nb, a.id)
+    if (!ring) continue
+    ring.forEach(id => done.add(id))
+    const os = ring.filter(id => at.get(id).el === 'O'), from = os.length === 1 ? ring.indexOf(os[0]) + 1 : 0
+    const cs = ring.map((_, i) => ring[(from + i) % 6]).filter(id => at.get(id).el === 'C' && !at.get(id).label)
+    out.push({ cs, ring, sugar: os.length === 1, inside: new Set(ring), conf: a.conf })
+  }
+  return out.sort((p, q) => at.get(p.cs[0])?.x - at.get(q.cs[0])?.x)
+}
+/** Whether the upper bond of ring carbon `i` of a chair is the axial one. */
+export const axialUp = (doc, ring, i) => CONFORMERS[ring.conf][ring.ring.indexOf(ring.cs[i])].axial === 'up'
+
+function haworthRings(doc, ids) {
+  const bold = doc.bonds.filter(b => b.style === 'bold' && ids.has(b.a) && ids.has(b.b))
+  if (!bold.length) return []
+  const at = byId(doc.atoms), nb = neighbours(doc), out = []
+  for (const b of bold) {
+    const ring = ringOf(nb, b), os = ring?.filter(id => at.get(id).el === 'O' && !at.get(id).label) ?? []
+    if (os.length !== 1 || out.some(r => r.o === os[0])) continue
+    const inside = new Set(ring), ends = nb.get(os[0]).map(n => n.id).filter(id => inside.has(id)).sort((p, q) => at.get(q).x - at.get(p).x)
+    const cs = [ends[0]]
+    while (cs.length < ring.length - 1) { const next = nb.get(cs.at(-1)).map(n => n.id).find(id => inside.has(id) && id !== os[0] && !cs.includes(id)); if (!next) break; cs.push(next) }
+    out.push({ cs, o: os[0], sugar: true, inside })
+  }
+  return out.sort((p, q) => at.get(p.cs[0]).x - at.get(q.cs[0]).x)
+}
+
+/** What sits above or below a ring carbon. */
+function onCarbon(doc, ring, id, up) {
+  const at = byId(doc.atoms), nb = neighbours(doc), c = at.get(id)
+  const link = ring.conf ? conformerSlots(at, nb, ring.ring, id)[up ? 'up' : 'down'] : nb.get(id).find(n => !ring.inside.has(n.id) && (up ? at.get(n.id).y < c.y - 2 : at.get(n.id).y > c.y + 2))
+  return link ? { atom: at.get(link.id), end: nb.get(link.id).length === 1 && link.bond.order === 1 } : null
+}
+/** Where a group above or below ring carbon `i` goes, counted from the carbon, and which way its writing runs. */
+function ringPlace(ring, i, up, label, reach = 29) {
+  if (!ring.conf) return { dx: 0, dy: up ? -reach : reach, flip: i === 3 || (i === 1 && up) || undefined }
+  const slot = CONFORMERS[ring.conf][ring.ring.indexOf(ring.cs[i])][up ? 'up' : 'down']
+  const [dx, dy] = label?.length > 3 && slot.far ? slot.far : [slot.dx, slot.dy]
+  return { dx, dy, flip: slot.flip }
+}
+
+export const SUBSTITUENTS = {
+  OH: { el: 'O' }, H: { el: 'H' }, 'CH2OH': { label: 'CH2OH' }, 'OPO3^2-': { label: 'OPO3^2-' }, 'CH2OPO3^2-': { label: 'CH2OPO3^2-' },
+  'NH3+': { el: 'N', q: 1 }, NHAc: { label: 'NHAc' }, 'COO-': { label: 'COO-' }, CH3: { label: 'CH3' },
+}
+/** Name of the group above or below ring carbon `i`: '' for nothing, 'other' for anything not in the list. */
+export function substituent(doc, ring, i, up) {
+  const s = onCarbon(doc, ring, ring.cs[i], up)
+  if (!s) return ''
+  const a = s.atom
+  return (s.end && Object.keys(SUBSTITUENTS).find(k => { const w = SUBSTITUENTS[k]; return w.label ? a.label === w.label : !a.label && a.el === w.el && (a.q ?? 0) === (w.q ?? 0) })) || 'other'
+}
+export function setSubstituent(doc, ring, i, up, name) {
+  const old = onCarbon(doc, ring, ring.cs[i], up)
+  if (old) { if (!old.end) return; remove(doc, new Set([old.atom.id])) }
+  if (!name) return
+  const c = doc.atoms.find(a => a.id === ring.cs[i]), t = ringPlace(ring, i, up, SUBSTITUENTS[name].label)
+  addBond(doc, c, addAtom(doc, c.x + t.dx, c.y + t.dy, { ...SUBSTITUENTS[name], ...(t.flip === undefined ? {} : { flip: t.flip }) }))
+}
+
+/** On a Haworth, chair or boat carbon new bonds take the upper or lower place: the one asked for, or the free one. */
+function ringSide(doc, a, up, label) {
+  if (!a.conf && !doc.bonds.some(b => b.style === 'bold')) return null
+  const ring = shapedRings(doc, component(neighbours(doc), a.id)).find(r => r.cs.includes(a.id))
+  if (!ring) return null
+  const free = [up, !up].find(u => !onCarbon(doc, ring, a.id, u))
+  if (free === undefined) return null
+  return ringPlace(ring, ring.cs.indexOf(a.id), free, label, L)
+}
+
 /** New atom bonded to an old one, joining an atom that is already there. */
-export function sprout(doc, a, { angle = openAngle(doc, a), atom = {}, bond = {} } = {}) {
-  const x = a.x + L * Math.cos(angle), y = a.y + L * Math.sin(angle)
+export function sprout(doc, a, { angle, atom = {}, bond = {}, up = true } = {}) {
+  const side = angle === undefined ? ringSide(doc, a, up, atom.label) : null
+  angle ??= side ? 0 : openAngle(doc, a)
+  if (side?.flip !== undefined) atom = { ...atom, flip: side.flip }
+  const x = a.x + (side?.dx ?? L * Math.cos(angle)), y = a.y + (side?.dy ?? L * Math.sin(angle))
   const b = (!atom.label && atomAt(doc, x, y, 6)) || addAtom(doc, x, y, atom)
   addBond(doc, a, b, bond)
   return b
@@ -168,8 +250,8 @@ export function flip(doc, ids, vertical, cx, cy) {
   for (const r of doc.arrows) if (ids.has(r.id)) { if (vertical) { r.y1 = 2 * cy - r.y1; r.y2 = 2 * cy - r.y2 } else { r.x1 = 2 * cx - r.x1; r.x2 = 2 * cx - r.x2 } if (r.bend) r.bend = -r.bend; r.swap = !r.swap }
 }
 
-/** True when the picture relies on a Fischer or Haworth layout, which a tidy-up would lose. */
-export const isProjection = (doc, ids) => doc.bonds.some(b => ids.has(b.id) && (b.style === 'front' || b.style === 'bold')) || doc.atoms.some(a => ids.has(a.id) && a.el === 'C' && a.show)
+/** True when the picture relies on a Fischer, Haworth, chair or boat layout, which a tidy-up would lose. */
+export const isProjection = (doc, ids) => doc.bonds.some(b => ids.has(b.id) && (b.style === 'front' || b.style === 'bold')) || doc.atoms.some(a => ids.has(a.id) && (a.conf || (a.el === 'C' && a.show)))
 
 /** Redraw a molecule with even bonds and angles. Labels written as groups are kept. */
 export function tidy(doc, ids) {

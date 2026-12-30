@@ -2,7 +2,8 @@ import { L, NUMBER, byId, neighbours, describe, physiological, fromSmiles, fromM
 import { render, toSvg, boundsOf, curve, join, ELEMENT_COLOUR } from './render.js'
 import { escapeXml as esc } from './text.js'
 import { LIBRARY, search, find, identify } from './library.js'
-import { build, bookForm, FORMS } from './layouts.js'
+import { build, bookForm, haworth, FORMS } from './layouts.js'
+import { conformer } from './conformers.js'
 import { layout, EXAMPLES } from './pathway.js'
 import { svgFile, pngFile, openFile } from './files.js'
 import * as M from './model.js'
@@ -189,6 +190,8 @@ stage.addEventListener('pointerdown', e => {
   } else if (tool.name === 'chain') {
     const a = h?.kind === 'atoms' ? doc.atoms.find(o => o.id === h.id) : null
     drag = { ...base, type: 'chain', atom: a, origin: a ?? p }
+  } else if (tool.name === 'haworth') {
+    placeRing(tool.kind, p)
   } else if (tool.name === 'ring') {
     const ids = change(d => M.ring(d, tool.size, { ...p, aromatic: tool.aromatic, atom: h?.kind === 'atoms' ? d.atoms.find(o => o.id === h.id) : null, bond: h?.kind === 'bonds' ? d.bonds.find(o => o.id === h.id) : null }))
     void ids
@@ -322,8 +325,8 @@ function finish(e) {
         if (old && d.end.id) Object.assign(old, bond)
       } else if (d.atom) {
         const a = doc.atoms.find(a => a.id === d.atom.id)
-        if (tool.name === 'draw' && tool.el !== 'C') { if (a.el !== tool.el || a.label) { a.el = tool.el; delete a.label; delete a.show; delete a.q } else M.sprout(doc, a, { bond, atom: set }) }
-        else M.sprout(doc, a, { atom: set, bond })
+        if (tool.name === 'draw' && tool.el !== 'C') { if (a.el !== tool.el || a.label) { a.el = tool.el; delete a.label; delete a.show; delete a.q } else M.sprout(doc, a, { bond, atom: set, up: d.p.y <= a.y }) }
+        else M.sprout(doc, a, { atom: set, bond, up: d.p.y <= a.y })
       } else {
         const a = M.addAtom(doc, d.origin.x, d.origin.y, set)
         if (tool.name === 'draw' && tool.el === 'C') M.sprout(doc, a, { bond })
@@ -394,6 +397,8 @@ const ICON = {
   wedge: '<path d="M4 18L18 4.500 21 9z" fill="currentColor"/>', hash: '<path d="M6 16l1.500 2M9 13l2.300 3.200M12.200 10l3 4M15.300 7l3.700 5"/>', wavy: '<path d="M3 15q2-5 4.500-2t4.500-2 4.500-2 4.500-2"/>', dash: '<path d="M4 17L20 7" stroke-dasharray="1.500 4"/>', front: '<path d="M4 9L9 15.500 20 15.500" stroke-width="4"/>',
   chain: '<path d="M2.500 15l5-6 5 6 5-6 4 5"/>', benzene: '<path d="M12 3l7.800 4.500v9L12 21l-7.800-4.500v-9zM12 6.300l5 2.900M17 14.800l-5 2.900M7 9.200v5.600"/>',
   6: '<path d="M12 3l7.800 4.500v9L12 21l-7.800-4.500v-9z"/>', 5: '<path d="M12 3l9 6.500L17.500 20h-11L3 9.500z"/>',
+  pyranose: '<path d="M2 12L7.500 6.500H15"/><path d="M19 8.300L22 12"/><path d="M2 12L7 17.500h10L22 12" stroke-width="3"/><circle cx="17" cy="6.500" r="1.700"/>', furanose: '<path d="M2.500 11.500L10 6.700M14 6.700l7.500 4.800"/><path d="M2.500 11.500L7 18h10l4.500-6.500" stroke-width="3"/><circle cx="12" cy="5.500" r="1.700"/>',
+  chair: '<path d="M19.500 9.200L22.500 16.300L16.200 12.800L5.600 16.300L1.500 7.800L7.900 11.300L16.800 8.500"/><circle cx="18.400" cy="7.800" r="1.700"/>', boat: '<path d="M19.600 11L22.500 8L16.500 17H6.900L1.500 8L8.800 12H16.500"/><circle cx="18.200" cy="12" r="1.700"/>',
   arrow: '<path d="M3 12h17M14.500 7l5.500 5-5.500 5"/>', equilibrium: '<path d="M3 9.500h18l-5-4M21 14.500H3l5 4"/>', curved: '<path d="M4 18C5 8 12 5 19 8M14 4l5.500 4-5 4.500"/>', both: '<path d="M3 12h18M8 7l-5 5 5 5M16 7l5 5-5 5"/>', inhibit: '<path d="M3 12h16M19 6v12"/>',
   electrons: '<path d="M4 17C4 6 16 3 19 13M15 10l4.300 4 2.200-5.500"/>', shape: '<path d="M4 6h16v12H4z"/>',
 }
@@ -403,15 +408,15 @@ const TOOLS = [
   [['1', 'Single bond (D). Click a bond to change it.', { name: 'draw', bond: 1 }], ['2', 'Double bond', { name: 'draw', bond: 2 }], ['3', 'Triple bond', { name: 'draw', bond: 3 }], ['wedge', 'Wedge: toward you. Click again to reverse.', { name: 'draw', bond: 'wedge' }], ['hash', 'Hash: away from you. Click again to reverse.', { name: 'draw', bond: 'hash' }], ['wavy', 'Wavy bond', { name: 'draw', bond: 'wavy' }], ['dash', 'Dotted bond, for hydrogen bonds', { name: 'draw', bond: 'dash' }]],
   ['C', 'N', 'O', 'P', 'S', 'H'].map(e => [null, `Draw with ${e}`, { name: 'draw', el: e }, e]),
   [['plus', 'Add positive charge: click an atom', { name: 'charge', by: 1 }], ['minus', 'Add negative charge: click an atom', { name: 'charge', by: -1 }]],
-  [['chain', 'Carbon chain: drag to set the length', { name: 'chain' }], ['6', 'Six-membered ring', { name: 'ring', size: 6 }], ['5', 'Five-membered ring', { name: 'ring', size: 5 }], ['benzene', 'Aromatic ring', { name: 'ring', size: 6, aromatic: true }]],
+  [['chain', 'Carbon chain: drag to set the length', { name: 'chain' }], ['6', 'Six-membered ring', { name: 'ring', size: 6 }], ['5', 'Five-membered ring', { name: 'ring', size: 5 }], ['benzene', 'Aromatic ring', { name: 'ring', size: 6, aromatic: true }], ['pyranose', 'Haworth ring, six-membered (pyranose)', { name: 'haworth', kind: 'p' }], ['furanose', 'Haworth ring, five-membered (furanose)', { name: 'haworth', kind: 'f' }], ['chair', 'Chair, six-membered sugar ring', { name: 'haworth', kind: 'chair' }], ['boat', 'Boat, six-membered sugar ring', { name: 'haworth', kind: 'boat' }]],
   [['arrow', 'Reaction arrow (A)', { name: 'arrow', set: { kind: 'arrow' } }], ['equilibrium', 'Reversible reaction', { name: 'arrow', set: { kind: 'equilibrium' } }], ['curved', 'Curved arrow, for cycles', { name: 'arrow', set: { kind: 'arrow', bend: 0.25 } }], ['electrons', 'Electron-pushing arrow', { name: 'arrow', set: { kind: 'arrow', bend: 0.45, c: '#b91c1c', w: 1.7 } }], ['inhibit', 'Inhibition', { name: 'arrow', set: { kind: 'inhibit', c: '#c81e1e' } }]],
   [['text', 'Text (T)', { name: 'text' }]],
 ]
-const GROUP_TOOLS = { 'COO⁻': { atom: { label: 'COO-' } }, 'NH₃⁺': { atom: { el: 'N', q: 1 } }, 'OPO₃²⁻': { atom: { label: 'OPO3^2-' } }, 'CH₂OPO₃²⁻': { atom: { label: 'CH2OPO3^2-' } }, 'CH₂OH': { atom: { label: 'CH2OH' } }, 'CH₃': { atom: { label: 'CH3' } }, CHO: { atom: { label: 'CHO' } }, '=O': { atom: { el: 'O' }, bond: { order: 2 } }, 'S-CoA': { atom: { label: 'S-CoA' } }, R: { atom: { label: 'R' } } }
+const GROUP_TOOLS = { OH: { atom: { el: 'O' } }, 'COO⁻': { atom: { label: 'COO-' } }, 'NH₃⁺': { atom: { el: 'N', q: 1 } }, 'OPO₃²⁻': { atom: { label: 'OPO3^2-' } }, 'CH₂OPO₃²⁻': { atom: { label: 'CH2OPO3^2-' } }, 'CH₂OH': { atom: { label: 'CH2OH' } }, 'CH₃': { atom: { label: 'CH3' } }, CHO: { atom: { label: 'CHO' } }, '=O': { atom: { el: 'O' }, bond: { order: 2 } }, 'S-CoA': { atom: { label: 'S-CoA' } }, R: { atom: { label: 'R' } } }
 const SHAPES = { Box: { kind: 'rect' }, 'Rounded box': { kind: 'round', set: { fill: '#eef4fb', c: '#7d98b8', at: 'corner', b: true } }, 'Oval (protein)': { kind: 'ellipse', set: { fill: '#e5edf8', c: '#5b7fae' } }, Membrane: { kind: 'membrane' }, Brackets: { kind: 'bracket' } }
 const HINTS = {
   select: '', erase: 'Click or drag over what should go',
-  draw: 'Click an atom to add a bond, drag to aim it (Shift: any angle), click a bond to change it. Point at an atom and press N, O, S, P or C.', group: 'Click an atom to attach the group', chain: 'Drag to draw the chain', ring: 'Click an empty spot, an atom or a bond',
+  draw: 'Click an atom to add a bond, drag to aim it (Shift: any angle), click a bond to change it. Point at an atom and press N, O, S, P or C.', group: 'Click an atom to attach the group', chain: 'Drag to draw the chain', haworth: 'Click where the ring goes, then choose the group on each carbon on the right', ring: 'Click an empty spot, an atom or a bond',
   charge: 'Click an atom. The hydrogens adjust, so − turns OH into O⁻ and + turns NH₂ into NH₃⁺.',
   arrow: 'Drag from start to end, then add the enzyme and cofactors on the right', shape: 'Drag out the shape', text: 'Click where the text goes',
 }
@@ -428,7 +433,7 @@ function setTool(t) {
 function showTools() {
   for (const b of $('tools').querySelectorAll('button')) {
     const t = b.tool
-    b.setAttribute('aria-pressed', String(t.name === tool.name && (t.name !== 'draw' || (t.el ? t.el === tool.el : t.bond === tool.bond)) && (t.name !== 'charge' || t.by === tool.by) && (t.name !== 'ring' || (t.size === tool.size && !!t.aromatic === !!tool.aromatic)) && (t.name !== 'arrow' || JSON.stringify(t.set) === JSON.stringify(tool.set))))
+    b.setAttribute('aria-pressed', String(t.name === tool.name && (t.name !== 'draw' || (t.el ? t.el === tool.el : t.bond === tool.bond)) && (t.name !== 'haworth' || t.kind === tool.kind) && (t.name !== 'charge' || t.by === tool.by) && (t.name !== 'ring' || (t.size === tool.size && !!t.aromatic === !!tool.aromatic)) && (t.name !== 'arrow' || JSON.stringify(t.set) === JSON.stringify(tool.set))))
   }
   if (tool.name !== 'group') $('groups').value = ''
   if (tool.name !== 'shape') $('shapes').value = ''
@@ -467,10 +472,33 @@ function picture(e, f) {
 }
 const watcher = new IntersectionObserver(list => { for (const { isIntersecting, target } of list) if (isIntersecting) { target.innerHTML = picture(target.entry, target.form); const s = target.firstChild, w = +s.getAttribute('width'), h = +s.getAttribute('height'), k = Math.min(1, 74 / h, 205 / w); s.setAttribute('width', w * k); s.setAttribute('height', h * k); watcher.unobserve(target) } }, { rootMargin: '300px' })
 
+const BLANKS = [
+  ['p', 'Haworth pyranose', 'haworth'], ['f', 'Haworth furanose', 'haworth'],
+  ['chair', 'Pyranose chair (⁴C₁)', 'chair'], ['flipped', 'Pyranose chair (¹C₄)', 'chair flipped'], ['boat', 'Pyranose boat', 'boat'],
+  ['chair-c', 'Cyclohexane chair', 'chair'], ['flipped-c', 'Cyclohexane chair, flipped', 'chair'], ['boat-c', 'Cyclohexane boat', 'boat'],
+]
+const ringPart = kind => kind.length === 1 ? haworth(kind) : conformer(kind.replace('-c', ''), !kind.endsWith('-c'))
+const blankRing = kind => ({ ...M.blank(), ...ringPart(kind) })
+/** Put down an empty Haworth, chair or boat ring, selected so that its groups can be picked straight away. */
+function placeRing(kind, where) {
+  if (!where) { place(ringPart(kind)); return }
+  const ids = change(d => M.insert(d, blankRing(kind), where.x, where.y))
+  setTool({ name: 'select' }); choose(ids)
+}
+
 function showLibrary() {
   const q = $('search').value.trim(), found = search(q), box = $('results')
   box.replaceChildren(); box.scrollTop = 0
   let last = ''
+  const wanted = q.toLowerCase().split(/\s+/), blanks = BLANKS.filter(([, name, more]) => !q || (q.length > 2 && wanted.every(w => `${name} ${more} blank template ring sugar conformation`.toLowerCase().split(/[\s,]+/).some(o => o.startsWith(w)))))
+  if (blanks.length) {
+    const h = document.createElement('h3'); h.textContent = 'Blank rings'; box.append(h)
+    const pair = document.createElement('div'); pair.className = 'pair'; box.append(pair)
+    for (const [kind, name] of blanks) {
+      const b = document.createElement('button'); b.className = 'card'; b.innerHTML = `<span class="pic">${toSvg(blankRing(kind), { margin: 4 }).svg}</span><span class="name">${name}</span>`
+      dragOut(b, () => ({ part: ringPart(kind) })); pair.append(b)
+    }
+  }
   for (const e of found.slice(0, q ? 40 : 999)) {
     if (!q && e.group !== last) { const h = document.createElement('h3'); h.textContent = last = e.group; box.append(h) }
     const b = document.createElement('button'); b.className = 'card'
@@ -490,7 +518,7 @@ function showLibrary() {
   }
   const b = document.createElement('button'); b.style.cssText = 'width:100%;margin-top:6px;overflow:hidden;text-overflow:ellipsis'; b.textContent = `Look up “${q}” in PubChem`
   b.onclick = () => lookUp(q, b); extra.append(b)
-  if (!found.length) { const p = document.createElement('p'); p.style.color = '#64748b'; p.textContent = 'Not in the built-in library.'; box.append(p) }
+  if (!found.length && !box.children.length) { const p = document.createElement('p'); p.style.color = '#64748b'; p.textContent = 'Not in the built-in library.'; box.append(p) }
   box.append(extra)
 }
 
@@ -650,7 +678,7 @@ function inspect(key) {
   } else {
     const title = mol ? 'Molecule' : kinds.length === 1 && kinds[0] === 'atoms' ? 'Atoms' : `${units().length} items`
     h = `<h2 id="factname">${title}</h2><div id="facts"></div>`
-    if (mol) h += `<div id="formrow"></div><div class="row" style="margin-top:10px">${act('next', 'Add next step →')}${act('nextdown', '↓')}</div>`
+    if (mol) h += `${ringPickers(mol)}<div id="formrow"></div><div class="row" style="margin-top:10px">${act('next', 'Add next step →')}${act('nextdown', '↓')}</div>`
     if (items.atoms.length) h += `<h3>Arrange</h3><div class="row">${act('left', '⟲ 30°')}${act('right', '⟳ 30°')}${act('fliph', 'Flip ↔')}${act('flipv', 'Flip ↕')}${mol ? act('tidy', 'Tidy up', 'Even bonds and angles') + act('ph', 'pH 7 charges') : ''}</div>`
     if (units().length > 1) h += `<h3>Line up</h3><div class="row">${act('alignrow', 'In a row')}${act('aligncol', 'In a column')}${units().length > 2 ? act('spreadx', 'Space across') + act('spready', 'Space down') : ''}</div>`
     h += `<h3>Colour</h3>${swatches(COLOURS, items.atoms[0]?.c ?? items.arrows[0]?.c, 'c')}`
@@ -659,6 +687,20 @@ function inspect(key) {
   }
   box.innerHTML = h
   refreshFacts()
+}
+
+const SHOWN = { OH: 'OH', H: 'H', CH2OH: 'CH₂OH', 'OPO3^2-': 'OPO₃²⁻', 'CH2OPO3^2-': 'CH₂OPO₃²⁻', 'NH3+': 'NH₃⁺', NHAc: 'NHAc', 'COO-': 'COO⁻', CH3: 'CH₃' }
+/** For each Haworth, chair or boat ring, what sits in the two places on every carbon. */
+function ringPickers(mol) {
+  const rings = M.shapedRings(doc, mol)
+  return rings.map((ring, r) => {
+    const now = ring.cs.map((_, i) => [true, false].map(up => M.substituent(doc, ring, i, up)))
+    // A carbon group on the anomeric carbon makes it a ketose, which counts from 2.
+    const first = ring.sugar && now[0].some(s => /^C/.test(s)) && now[0].every(Boolean) ? 2 : 1
+    const chair = ring.conf && ring.conf !== 'boat', where = (i, up) => (chair ? (up === M.axialUp(doc, ring, i) ? 'axial, ' : 'equatorial, ') : '') + (up ? 'above' : 'below')
+    const pick = (i, up) => { const s = now[i][up ? 0 : 1]; return `${chair ? `<i>${up ? '↑' : '↓'}</i>` : ''}<select data-ring="${r}" data-carbon="${i}" data-up="${up ? 1 : ''}" aria-label="Carbon ${i + first}, ${where(i, up)}" ${s === 'other' ? 'disabled' : ''}>${s === 'other' ? '<option>bonded</option>' : ''}<option value="">–</option>${Object.keys(SHOWN).map(k => `<option value="${k}" ${k === s ? 'selected' : ''}>${SHOWN[k]}</option>`).join('')}</select>` }
+    return `<h3>${rings.length > 1 ? `Ring ${r + 1} groups` : 'Groups on the ring'}</h3><div class="ringpick${chair ? ' chair' : ''}"><span></span><span>${chair ? 'Axial' : 'Above'}</span><span>${chair ? 'Equatorial' : 'Below'}</span>${ring.cs.map((_, i) => { const up = !chair || M.axialUp(doc, ring, i); return `<b>C${i + first}</b>${pick(i, up)}${pick(i, !up)}` }).join('')}</div>`
+  }).join('')
 }
 
 /** Formula, mass and what the molecule is, worked out from the drawing itself. */
@@ -702,6 +744,13 @@ $('inspector').addEventListener('input', e => {
   }, 'field' + f + one.o.id)
 })
 $('inspector').addEventListener('change', e => {
+  if (e.target.dataset.ring) {
+    const { ring: r, carbon, up } = e.target.dataset, ring = M.shapedRings(doc, selection().mol)[r], name = [...selection().items.texts].map(t => t.id)
+    change(d => M.setSubstituent(d, ring, +carbon, !!up, e.target.value))
+    choose([...M.molecule(doc, ring.cs[0]), ...name])
+    $('inspector').querySelector(`[data-ring="${r}"][data-carbon="${carbon}"][data-up="${up}"]`)?.focus()
+    return
+  }
   const c = e.target.dataset.check
   if (!c) return
   const on = e.target.checked
@@ -754,10 +803,10 @@ function nextStep(down) {
   const id = change(d => { const r = down ? { x1: m.x, y1: b.y1 + 12, x2: m.x, y2: b.y1 + 12 + len, swap: true } : { x1: b.x1 + 14, y1: m.y, x2: b.x1 + 14 + len, y2: m.y }; const o = { id: d.next++, kind: 'arrow', ...r }; d.arrows.push(o); return o.id })
   choose([id]); reveal(sel); focusField('enzyme')
 }
-/** What the selected molecules are. Fischer and Haworth drawings mean something else once turned or mirrored. */
+/** What the selected molecules are. Fischer and Haworth drawings, chairs and boats mean something else once turned or mirrored. */
 const meaning = () => M.isProjection(doc, sel) ? units().filter(u => doc.atoms.some(a => u.has(a.id))).map(u => describe(doc, doc.atoms.filter(a => u.has(a.id)).map(a => a.id)).key).join() : ''
-const hasRing = () => doc.bonds.some(b => sel.has(b.id) && (b.style === 'front' || b.style === 'bold'))
-const REFUSED = 'Turning or flipping a Fischer or Haworth drawing would make it a different molecule. Draw it as skeletal first.'
+const hasRing = () => doc.bonds.some(b => sel.has(b.id) && (b.style === 'front' || b.style === 'bold')) || doc.atoms.some(a => sel.has(a.id) && a.conf)
+const REFUSED = 'Turning or flipping a Fischer, Haworth, chair or boat drawing would make it a different molecule. If it has a Skeletal button, use that first.'
 const aroundMiddle = fn => {
   const before = JSON.stringify(doc), was = meaning()
   if (was && hasRing()) { toast(REFUSED); return }
@@ -786,7 +835,7 @@ const ACTIONS = {
   back: () => change(d => { d.shapes = [...d.shapes.filter(s => sel.has(s.id)), ...d.shapes.filter(s => !sel.has(s.id))] }),
   left: () => aroundMiddle((d, x, y) => M.rotate(d, sel, -Math.PI / 6, x, y)), right: () => aroundMiddle((d, x, y) => M.rotate(d, sel, Math.PI / 6, x, y)),
   fliph: () => aroundMiddle((d, x, y) => M.flip(d, sel, false, x, y)), flipv: () => aroundMiddle((d, x, y) => M.flip(d, sel, true, x, y)),
-  tidy: () => { if (M.isProjection(doc, sel)) { toast('This is a Fischer or Haworth drawing, which tidying would undo. Use "Draw it as" to change the style.'); return } if (!change(d => M.tidy(d, sel))) toast('This one could not be tidied.') },
+  tidy: () => { if (M.isProjection(doc, sel)) { toast('This is a Fischer, Haworth, chair or boat drawing, which tidying would undo. Use "Draw it as" to change the style.'); return } if (!change(d => M.tidy(d, sel))) toast('This one could not be tidied.') },
   ph: () => change(d => physiological(d, selection().mol)),
   alignrow: () => alignTo('y'), aligncol: () => alignTo('x'), spreadx: () => spread('x'), spready: () => spread('y'),
   next: () => nextStep(false), nextdown: () => nextStep(true),
@@ -967,7 +1016,7 @@ function openPathway() {
 function openHelp() {
   const c = mac ? '⌘' : 'Ctrl+'
   show(`<div class="helptext"><h2>How it works</h2>
-    <h3>Molecules</h3><ul><li>Type a name or abbreviation on the left (G6P, PEP, NAD+) and click it. A SMILES works too, and anything else can be looked up in PubChem.</li><li>Change the drawing style of a molecule with “Draw it as” on the right.</li><li>To draw by hand, choose a bond, then click atoms to grow the molecule or drag to aim. Bonds snap to the usual 30° directions; hold Shift for any angle and length.</li><li>The ⊕ and ⊖ buttons change the charge of whatever atom you click, so ⊖ turns OH into O⁻.</li><li>Point at an atom and press <b>C N O S P H F</b>, <b>L</b> for Cl, <b>B</b> for Br, <b>I</b>; <b>+</b> or <b>−</b> for charge; <b>.</b> for lone pairs; <b>Enter</b> to type a group.</li><li>Point at a bond and press <b>1 2 3</b>, <b>W</b> for wedge or <b>H</b> for hash.</li></ul>
+    <h3>Molecules</h3><ul><li>Type a name or abbreviation on the left (G6P, PEP, NAD+) and click it. A SMILES works too, and anything else can be looked up in PubChem.</li><li>Change the drawing style of a molecule with “Draw it as” on the right.</li><li>For a sugar that isn't listed, place a blank Haworth ring, chair or boat from the toolbar or the top of the compound list, then pick what goes on each carbon. Clicking just above or below a ring carbon with a drawing tool works too.</li><li>To draw by hand, choose a bond, then click atoms to grow the molecule or drag to aim. Bonds snap to the usual 30° directions; hold Shift for any angle and length.</li><li>The ⊕ and ⊖ buttons change the charge of whatever atom you click, so ⊖ turns OH into O⁻.</li><li>Point at an atom and press <b>C N O S P H F</b>, <b>L</b> for Cl, <b>B</b> for Br, <b>I</b>; <b>+</b> or <b>−</b> for charge; <b>.</b> for lone pairs; <b>Enter</b> to type a group.</li><li>Point at a bond and press <b>1 2 3</b>, <b>W</b> for wedge or <b>H</b> for hash.</li></ul>
     <h3>Reactions</h3><ul><li>Select a molecule and choose “Add next step”. Fill in the enzyme and cofactors, then click the product: it lands at the arrow's tip.</li><li>Drag the hollow dot on an arrow to curve it.</li><li>The pathway maker lays out a whole pathway or cycle from typed lines.</li></ul>
     <h3>Moving around</h3><ul><li>Mouse wheel zooms; hold Space and drag to pan.</li><li>Click selects a molecule, a second click selects one atom, Shift adds. Drag the round handle to turn it. Hold Shift while dragging to stop snapping.</li><li><b>${c}Z</b> undo, <b>${c}C ${c}V</b> copy and paste, <b>${c}D</b> duplicate, <b>${c}A</b> all, <b>${c}S</b> export, <b>V D E A T</b> tools, <b>/</b> search.</li><li>The tabs on the left and right edges of the drawing area hide the side panes and bring them back (<b>[</b> and <b>]</b>).</li></ul>
     <h3>Credits</h3><p>Chemistry by OpenChemLib (BSD licence). Lettering from Liberation Sans (SIL Open Font License). Everything runs on this device; only a PubChem lookup goes online, and it sends just the name you typed.</p></div><div class="foot"><button data-close class="primary">Close</button></div>`)

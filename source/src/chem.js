@@ -1,6 +1,7 @@
 // Chemistry: what a drawing means. Drawings convert to and from OpenChemLib molecules, which
 // supply formulas, SMILES, clean layouts and the check that a picture has the right stereochemistry.
 import { Molecule } from 'openchemlib'
+import { CONFORMERS, conformerRing, conformerSlots } from './conformers.js'
 export { Molecule }
 
 export const L = 30 // length of a bond in drawing units
@@ -70,7 +71,7 @@ const minus = (a, b) => a.map((v, i) => v - b[i])
 const handed = v => v.length === 4 ? det(minus(v[0], v[3]), minus(v[1], v[3]), minus(v[2], v[3])) : det(v[0], v[1], v[2])
 
 /**
- * Fischer crosses and Haworth rings carry their stereochemistry in how they are laid out, not
+ * Fischer crosses, Haworth rings, chairs and boats carry their stereochemistry in how they are laid out, not
  * in wedges. Work out the real arrangement and name the wedge that says the same thing.
  */
 function impliedWedges(doc, atoms, nb) {
@@ -85,7 +86,13 @@ function impliedWedges(doc, atoms, nb) {
     if (links.some(n => ['wedge', 'hash'].includes(n.bond.style) && n.bond.a === id)) continue
     const flat = links.map(n => [at.get(n.id).x - a.x, a.y - at.get(n.id).y])
     let real, pick
-    if (haworth.has(id)) {
+    const ring = conformerRing(at, nb, id)
+    if (ring) {
+      const here = CONFORMERS[a.conf][a.k], { up, down } = conformerSlots(at, nb, ring, id)
+      if (!up && !down) continue
+      real = links.map(n => n === up ? here.up.real : n === down ? here.down.real : at.get(n.id).k === (a.k + 1) % 6 ? here.next : here.last)
+      pick = links.indexOf(up ?? down)
+    } else if (haworth.has(id)) {
       real = links.map((n, i) => haworth.has(n.id) && ringOf(nb, n.bond) ? [flat[i][0], 0, -flat[i][1] * 2] : [flat[i][0], flat[i][1], 0])
       pick = links.findIndex(n => !ringOf(nb, n.bond))
     } else if (links.length === 4) {
@@ -96,7 +103,8 @@ function impliedWedges(doc, atoms, nb) {
     } else continue
     if (pick < 0) continue
     const want = handed(real)
-    const sign = z => handed(flat.map(([x, y], i) => [x, y, i === pick ? z : 0]))
+    // Directions only: with even lengths, the order around the atom is all that counts.
+    const sign = z => handed(flat.map(([x, y], i) => { const d = Math.hypot(x, y) || 1; return [x / d, y / d, i === pick ? z : 0] }))
     if (Math.abs(want) < 1e-6 || Math.abs(sign(10)) < 1e-6) continue
     out.set(links[pick].bond, { from: id, up: sign(10) > 0 === want > 0 })
   }

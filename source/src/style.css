@@ -47,6 +47,14 @@ aside { width: 252px; flex: none; overflow-y: auto; padding: 10px; }
 .row { display: flex; flex-wrap: wrap; gap: 4px; }
 .row button { padding: 0 8px; }
 .check { display: flex; gap: 7px; align-items: center; margin-top: 8px; }
+.ringpick { display: grid; grid-template-columns: 26px 1fr 1fr; gap: 4px; align-items: center; }
+.ringpick span { color: var(--soft); font-size: 13px; }
+.ringpick select { width: 100%; min-width: 0; padding: 0 4px; }
+@media (any-pointer: coarse) { .ringpick select { height: 40px; } }
+.ringpick.chair { grid-template-columns: 26px 12px 1fr 12px 1fr; }
+.ringpick.chair span:not(:first-child) { grid-column: span 2; }
+.ringpick i { font-style: normal; color: var(--soft); font-size: 13px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .swatches button { width: 23px; height: 23px; padding: 0; border-radius: 50%; }
 .swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--pick); }
 .none-swatch { background: linear-gradient(135deg, #fff 46%, #dc2626 46% 54%, #fff 54%) !important; }

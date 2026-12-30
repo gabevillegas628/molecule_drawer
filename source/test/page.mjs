@@ -6,6 +6,7 @@ const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "p
 mkdirSync('test/out', { recursive: true })
 const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1440, height: 860 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'] })
 const page = await ctx.newPage(), errors = []
+page.setDefaultTimeout(6000)
 page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()))
 let bad = 0
 const ok = (name, pass, got = '') => { if (!pass) bad++; console.log(pass ? 'ok  ' : 'FAIL', name, pass ? '' : got) }
@@ -105,6 +106,37 @@ const art = () => page.locator('#art').boundingBox(), wide = async () => (await 
   await page.locator('#stage').click({ position: { x: 300, y: 500 } }); await page.waitForTimeout(100); ok('and it goes away again', !await page.isVisible('#inspector'))
   await page.keyboard.press('/'); ok('/ opens the compounds', await page.isVisible('#library')); await page.keyboard.press('Escape')
   await page.click('#tabright'); ok('tab brings the pane back', await page.isVisible('#inspector')) }
+
+// Haworth templates: fill a blank ring and it is recognised as the sugar.
+const pickOn = (c, up, v) => page.selectOption(`[data-carbon="${c}"][data-up="${up ? 1 : ''}"]`, v)
+await fresh(); await tool('Haworth ring, six'); await page.mouse.click(X, Y); await shot('10-blank')
+ok('blank pyranose', /C5H10O/.test(await facts()) && await page.locator('[data-carbon]').count() === 10, await facts())
+for (const [c, up, v] of [[0, 0, 'OH'], [1, 0, 'OH'], [2, 1, 'OH'], [3, 1, 'OH'], [4, 1, 'CH2OH']]) await pickOn(c, up, v)
+ok('filled in as galactose', /^Galactose/.test(await facts()), await facts()); await shot('11-galactose')
+await pickOn(3, 1, ''); await pickOn(3, 0, 'OH'); ok('C4 moved below gives glucose', /^Glucose/.test(await facts()), await facts())
+await pickOn(0, 0, ''); await pickOn(0, 1, 'OH'); ok('C1 above gives β-glucose', /^β-D-Glucose/.test(await facts()), await facts())
+await page.keyboard.press('Escape'); await fresh(); await page.fill('#search', 'furanose'); await page.getByText('Haworth furanose').click()
+for (const [c, up, v] of [[0, 1, 'OH'], [0, 0, 'CH2OH'], [1, 1, 'OH'], [2, 0, 'OH'], [3, 1, 'CH2OPO3^2-']]) await pickOn(c, up, v)
+ok('furanose filled in as F6P, numbered from C2', /^Fructose 6-phosphate/.test(await facts()) && /C5/.test(await facts()) && !/C1\b/.test(await facts()), await facts()); await shot('12-f6p')
+await fresh(); await tool('Haworth ring, five'); await page.mouse.click(X, Y); await page.selectOption('#groups', 'OH')
+for (const [i, dy] of [[0, -4], [1, 4], [2, 4]]) { const [x, y] = await at(i); await page.mouse.click(x, y + dy) }
+await page.selectOption('#groups', 'CH₂OH'); { const [x, y] = await at(3); await page.mouse.click(x, y - 4) }
+await page.keyboard.press('Escape'); await page.mouse.click(...await at(1)); ok('clicking above and below carbons makes ribose', /^Ribose/.test(await facts()), await facts())
+
+// Chairs and boats.
+await fresh(); await tool('Chair, six'); await page.mouse.click(X, Y); await shot('13-chair')
+for (const [c, up, v] of [[0, 1, 'OH'], [1, 0, 'OH'], [2, 1, 'OH'], [3, 0, 'OH'], [4, 1, 'CH2OH']]) { ok(`C${c + 1} is equatorial`, /equatorial/.test(await page.getAttribute(`[data-carbon="${c}"][data-up="${up ? 1 : ''}"]`, 'aria-label'))); await pickOn(c, up, v) }
+ok('all equatorial is β-glucose', /^β-D-Glucose/.test(await facts()), await facts()); await shot('14-chair-glucose')
+await pickOn(0, 1, ''); await pickOn(0, 0, 'OH'); await pickOn(3, 0, ''); await pickOn(3, 1, 'OH')
+ok('two axial makes α-galactose', /^Galactose/.test(await facts()), await facts()); await shot('15-chair-galactose')
+for (const c of [0, 1, 2, 3, 4]) for (const up of [0, 1]) if (!await page.inputValue(`[data-carbon="${c}"][data-up="${up ? 1 : ''}"]`)) await pickOn(c, up, 'H')
+ok('hydrogens change nothing', /^Galactose/.test(await facts()), await facts()); await shot('16-chair-hydrogens')
+await page.getByText('Flip ↔').click(); ok('a chair cannot be mirrored into another sugar', /^Galactose/.test(await facts()), await facts())
+await page.keyboard.press('Escape'); await fresh(); await page.fill('#search', 'boat'); ok('boats found by name', await page.locator('#results .card').count() >= 2); await page.getByText('Pyranose boat').click()
+for (const [c, up, v] of [[0, 1, 'OH'], [1, 0, 'OH'], [2, 1, 'OH'], [3, 0, 'OH'], [4, 1, 'CH2OH']]) await pickOn(c, up, v)
+ok('boat glucose', /^β-D-Glucose/.test(await facts()), await facts()); await shot('17-boat-glucose')
+await page.keyboard.press('Escape'); await fresh(); await page.fill('#search', ''); await page.getByText('Cyclohexane chair, flipped').click(); await page.keyboard.press('Escape'); await page.selectOption('#groups', 'CH₃')
+{ const [x, y] = await at(0); await page.mouse.click(x, y - 4) } await page.keyboard.press('Escape'); await page.mouse.click(...await at(2)); ok('a click puts a group on a chair', /^Methylcyclohexane|C7H14/.test(await facts()), await facts()); await shot('18-cyclohexane')
 
 // Pathway maker.
 await fresh(); await page.click('#pathway'); await page.waitForTimeout(300); await shot('4-pathway')
